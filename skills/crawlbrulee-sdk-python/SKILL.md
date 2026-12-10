@@ -89,6 +89,17 @@ client.scrape(
 
 `None`-valued options are dropped from the request entirely, so the server's defaults apply — passing `proxy=None` is the same as not passing `proxy`. a bare `scrape` returns markdown + metadata; **cleaned html is opt-in**.
 
+**sharing options between calls.** `ScrapeOptions`, `ScrapeAsyncOptions` and `MapOptions` are the types of the keyword arguments of `scrape`, `scrape_async` and `map` (needs `crawlbrulee` `1.8.0` or newer). keep the options you reuse in a dict:
+
+```python
+from crawlbrulee import ScrapeOptions
+
+shared: ScrapeOptions = {"require_js": True, "location": {"country": "US"}}
+
+client.scrape("https://example.com", **shared)
+client.scrape("https://example.com/about", **shared)
+```
+
 ## methods
 
 each returns a typed dataclass and accepts a per-call `timeout=` in seconds.
@@ -172,6 +183,40 @@ if isinstance(books, list):   # `all: True` gives a list
 ```
 
 `page.elements` is `None` when you didn't ask for it. `fields` are read inside each match (`:scope` reads the match itself), so each product's values stay together. a name with no match is `None` (`[]` for a list). an invalid selector raises `ValidationError`; `elements_truncated` in `page.warnings` means a value hit a limit; a json, plain-text, xml or markdown page lists `elements` in `page.unsupported_fields`. it works the same on `scrape_async`. see **crawlbrulee-scrape** and [targeted extraction](https://crawlbrulee.com/docs/scrape/targeted-extraction).
+
+**actions: click, scroll, wait and fill in forms first.** `actions` is a list of things to do on the page, in order, before we read it (needs `crawlbrulee` `1.8.0` or newer). it works on `scrape` and `scrape_async`, sync and async clients alike:
+
+```python
+from crawlbrulee import ScrapeClickAction, ScrapeTypeAction, ScrapeWaitForAction
+
+page = client.scrape(
+    url="https://shop.example.com/books/",
+    actions=[
+        ScrapeClickAction(selector="button.close-newsletter", optional=True),
+        ScrapeTypeAction(selector="input[name=q]", text="night garden"),
+        ScrapeClickAction(selector="form.search button"),
+        ScrapeWaitForAction(selector="article.book"),
+    ],
+)
+
+if "actions_incomplete" in (page.warnings or []):
+    for action in page.actions or []:
+        print(action.type, action.status)   # click skipped, type failed, …
+```
+
+| action | class |
+| --- | --- |
+| `wait` | `ScrapeWaitAction(ms=…)` |
+| `scroll` | `ScrapeScrollByAction(pixels=…)` or `ScrapeScrollToAction(to=…)` |
+| `wait_for` | `ScrapeWaitForAction(selector=…)` |
+| `hover` | `ScrapeHoverElementAction(selector=…)` or `ScrapeHoverPointAction(x=…, y=…)` |
+| `click` | `ScrapeClickAction(selector=…)` |
+| `type` | `ScrapeTypeAction(selector=…, text=…)` |
+| `select` | `ScrapeSelectByValueAction(selector=…, value=…)` or `ScrapeSelectByLabelAction(selector=…, label=…)` |
+
+a plain dict works in place of any of them: `{"type": "click", "selector": "form.search button"}`. to build the list first, annotate it as `ScrapeActions`.
+
+**a failed action doesn't raise.** the list stops there, and you get the page as it was then, with the `actions_incomplete` warning. `page.actions` has the `type` and `status` of each action: `ok`, `failed`, `skipped` (it failed, but it was `optional`) or `not_run`. we may retry a scrape, and then the actions run again from the start, so never use them for anything that must happen only once, such as an order. the limits and the cost are in **crawlbrulee-scrape** and [actions](https://crawlbrulee.com/docs/scrape/actions).
 
 **your own headers and cookies: `headers` and `cookies`.** send your own http headers and cookies with the scrape (needs `crawlbrulee` `1.4.0` or newer). read the secrets from the environment, not from source:
 

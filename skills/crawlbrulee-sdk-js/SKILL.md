@@ -123,6 +123,26 @@ console.log(page.elements?.books) // [{ title: 'The Night Garden', price: '€18
 
 `fields` are read inside each match (`:scope` reads the match itself), so each product's values stay together. a name with no match is `null` (`[]` for a list). an invalid selector throws `ValidationError`; `elements_truncated` in `page.warnings` means a value hit a limit; a json, plain-text, xml or markdown page lists `elements` in `page.unsupported_fields`. it works the same on `scrapeAsync()`. see **crawlbrulee-scrape** and [targeted extraction](https://crawlbrulee.com/docs/scrape/targeted-extraction).
 
+**actions: click, scroll, wait and fill in forms first.** `actions` is a list of things to do on the page, in order, before we read it (needs `@crawlbrulee/sdk` `1.7.0` or newer). it works on `scrape()` and `scrapeAsync()`:
+
+```ts
+const page = await cb.scrape({
+  url: 'https://shop.example.com/books/',
+  actions: [
+    { type: 'click', selector: 'button.close-newsletter', optional: true },
+    { type: 'type', selector: 'input[name=q]', text: 'night garden' },
+    { type: 'click', selector: 'form.search button' },
+    { type: 'wait_for', selector: 'article.book' },
+  ],
+})
+
+if (page.warnings?.includes('actions_incomplete')) {
+  console.warn(page.actions) // [{ type: 'click', status: 'skipped' }, { type: 'type', status: 'failed' }, …]
+}
+```
+
+**a failed action doesn't throw.** the list stops there, and you get the page as it was then, with the `actions_incomplete` warning. `page.actions` has one `{ type, status }` per action: `ok`, `failed`, `skipped` (it failed, but it was `optional`) or `not_run`. we may retry a scrape, and then the actions run again from the start, so never use them for anything that must happen only once, such as an order. to build the list first, type it as `ScrapeAction[]`. the seven action types, the limits and the cost are in **crawlbrulee-scrape** and [actions](https://crawlbrulee.com/docs/scrape/actions).
+
 **your own headers and cookies: `headers` and `cookies`.** send your own http headers and cookies with the scrape (needs `@crawlbrulee/sdk` `1.4.0` or newer). read the secrets from the environment, not from source:
 
 ```ts

@@ -51,6 +51,7 @@ note the shape: **`scrape` is a command group, so scraping a url is `scrape url 
 | `--screenshot` | `-ss` | capture a screenshot (syntax below) |
 | `--element <name=selector>` | | a named value by css selector, the text of the first match; repeatable (cli `5.3.0`+) |
 | `--elements <json>` | | named values in the full json form; `@path` reads a file (cli `5.3.0`+) |
+| `--actions <json>` | | click, scroll, wait and fill in forms before the page is read; `@path` reads a file (cli `5.7.0`+) |
 | `--all` | | every extract field at once |
 | `--no-metadata` | | drop page metadata |
 | `--require-js` | | render JavaScript |
@@ -124,6 +125,45 @@ crawlbrulee scrape url https://shop.example.com/books/ --elements @elements.json
 - each name may appear only once across both flags, `--elements` may be given only once, and `--elements '{}'` (an empty object) is refused, even next to `--element`.
 - a name with no match is `null` (`[]` for a list). an invalid selector fails with `validation_error`. when a value hits a limit, `warnings` has `elements_truncated`.
 - an older cli fails with `unknown option`; check `crawlbrulee --version`. full rules: [targeted extraction](https://crawlbrulee.com/docs/scrape/targeted-extraction).
+
+### actions: click, scroll, wait and fill in forms first
+
+`--actions` takes a json list of things to do on the page, in order, before we read it:
+
+```bash
+crawlbrulee scrape url https://shop.example.com/books/ \
+  --actions '[{"type":"click","selector":"button.load-more"},
+              {"type":"wait_for","selector":"article.book:nth-of-type(40)"}]'
+
+crawlbrulee scrape url https://shop.example.com/books/ --actions @search.json   # read the list from a file
+```
+
+`search.json`, a search box filled in and sent:
+
+```json
+[
+  { "type": "type", "selector": "input[name=q]", "text": "night garden" },
+  { "type": "click", "selector": "form.search button" },
+  { "type": "wait_for", "selector": "article.book" }
+]
+```
+
+- it is the same json as `actions` in the api. the seven action types, the limits and the cost are in **crawlbrulee-scrape**.
+- give `--actions` once, with every action in the one list. an empty list is refused. it works with `--async` too.
+- **a failed action still exits `0`.** the list stops there, and you get the page as it was then, with the `actions_incomplete` warning. add `"optional": true` to an action to go on when it fails. in a script, check the warning: `jq -e '(.warnings // []) | index("actions_incomplete") == null'` exits `1` when an action failed or never ran.
+- json has the report in `actions`. text mode prints it after the page:
+
+  ```
+  # actions:
+  #   1. type      ok
+  #   2. click     failed
+  #   3. wait_for  not_run
+
+  # warning: actions_incomplete
+  ```
+
+- we may retry a scrape, and then the actions run again from the start, so never use them for anything that must happen only once, such as an order.
+- an older cli fails with `unknown option`; check `crawlbrulee --version`. full rules: [actions](https://crawlbrulee.com/docs/scrape/actions).
 
 ### screenshot shorthand (`-ss` / `--screenshot`)
 

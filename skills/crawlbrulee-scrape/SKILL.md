@@ -268,7 +268,7 @@ the full rules are in the docs: [headers and cookies](https://crawlbrulee.com/do
 - **when you know the new page's url** (a "next" link's `?page=2`, say), scrape that url directly instead of clicking to it. it loads once, not twice, so it's faster and more reliable; it can come from the cache, and it may not need a browser, so it can cost fewer credits.
 - **runs in a browser, never cached.** billed as a browser scrape; the actions add no credits.
 - **retries run the actions again**, from the start, so a form can be sent twice. never use actions for anything that must happen only once, such as an order.
-- **where you can send it:** every action works over the api directly. the mcp servers (hosted, and local from `@crawlbrulee/mcp` 2.0.0) take the actions that read a page, `wait`, `scroll`, `wait_for`, `hover` and `click`; to fill in a form, call the api. the sdks and the cli don't have `actions` yet; they keep the old name, `extract.screenshot.actions_before` (waits and scrolls), until their next update. the old name works until it is removed on 2027-02-01. never send both in one request (a `400`).
+- **where you can send it:** every action works over the api directly, in the sdks (`@crawlbrulee/sdk` 1.7.0, python `crawlbrulee` 1.8.0) and in the cli (5.7.0, `--actions`), or newer. the mcp servers (hosted, and local from `@crawlbrulee/mcp` 2.0.0) take the actions that read a page, `wait`, `scroll`, `wait_for`, `hover` and `click`; to fill in a form, use one of the others. the old name, `extract.screenshot.actions_before`, works until it is removed on 2027-02-01. never send both in one request (a `400`).
 
 the full rules are in the docs: [actions](https://crawlbrulee.com/docs/scrape/actions).
 
