@@ -4,6 +4,11 @@ all notable changes to the crawlbrulee agent skills and plugin are documented he
 
 this project follows [Semantic Versioning](https://semver.org). the version is the one in the plugin manifests.
 
+## 1.7.2 (2026-12-10)
+
+- **actions in the sdks and the cli.** `crawlbrulee-sdk-js` (sdk 1.7.0), `crawlbrulee-sdk-python` (1.8.0) and `crawlbrulee-cli` (5.7.0, `--actions`) show how to send `actions` and read the report. `crawlbrulee-scrape` and `crawlbrulee-screenshots` no longer say that the sdks and the cli don't have it.
+- `crawlbrulee-sdk-python`: share options between calls with `ScrapeOptions`, `ScrapeAsyncOptions` and `MapOptions` (1.8.0).
+
 ## 1.7.1 (2026-12-10)
 
 - `crawlbrulee-sdk-python`: the python sdk needs python 3.12 or newer since its 1.7.0. on 3.10 or 3.11, pip installs 1.6.0.
