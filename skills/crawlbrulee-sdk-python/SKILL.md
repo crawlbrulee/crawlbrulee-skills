@@ -9,7 +9,7 @@ metadata:
 
 # 🍮 crawlbrulee python sdk
 
-the `crawlbrulee` package is the official Python client. fully typed (ships `py.typed`), sync **and** async clients, one runtime dependency (`httpx`), Python 3.10+.
+the `crawlbrulee` package is the official Python client. fully typed (ships `py.typed`), sync **and** async clients, one runtime dependency (`httpx`), Python 3.12+.
 
 this skill is the client surface. for what the api actually does — extract formats, proxy tiers, caching, errors — read **crawlbrulee-api** and the capability skills.
 
