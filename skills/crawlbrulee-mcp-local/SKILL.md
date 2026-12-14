@@ -79,6 +79,8 @@ only `url` is required. a bare call returns markdown + metadata — **cleaned ht
 
 **`zero_data_retention: true`** (on `scrape`, `scrape_async` and `map`; needs `@crawlbrulee/mcp` `1.2.0` or newer) keeps the result out of the shared cache; anything stored to deliver it is kept for 24 hours, then deleted. it adds 1 credit and must be enabled for your organization. see [zero data retention](https://crawlbrulee.com/docs/zero-data-retention). only send it when the user asks for it.
 
+**`priority`** (on `scrape` and `map`, not on `scrape_async`; needs `@crawlbrulee/mcp` `2.1.0` or newer): `normal` (the default) or `high`. it only matters when every concurrency slot of the plan is in use, for example while `scrape_async` jobs run at the account's maximum concurrency. then `normal` fails at once with `usage_allocation_error` (`concurrency_limit`), and `high` waits up to 30 seconds for a free slot, ahead of the waiting jobs. if none frees up, it fails the same way. same price. a `high` call can take up to 30 seconds longer. if the tool's input has no `priority` field, the server is too old: tell your user to update it.
+
 **check `page_status_code` before you use the content.** a page the site really served is a normal `scrape` result, not a tool error — a `404`, `410` or `503` page comes back with its content, and the site's status is in `page_status_code` at the top level. the markdown of a `404` page is the site's "not found" text; tell the user the page answered `404` instead of treating that text as the page. `5xx` pages are never billed, and neither are `403`, `407`, `408`, `429`, `444` or `451` pages — see **crawlbrulee-api**. if a result has no `page_status_code`, it came from before the field existed, and the page was served normally.
 
 **need to click or scroll first?** `scrape` and `scrape_async` take `actions`: a list of `wait`, `scroll`, `wait_for` (an element), `hover` and `click`, run in order before the page is read (needs `@crawlbrulee/mcp` `2.0.0` or newer). up to 12, and 60 seconds for the waits and scroll durations of the whole list:
@@ -147,7 +149,7 @@ see **crawlbrulee-scrape** and **crawlbrulee-screenshots** for what the fields m
 
 ### `scrape_async`, `scrape_status`, `scrape_result`
 
-for slow pages or batches: submit, poll, fetch. `scrape_async` takes the same input as `scrape` plus an optional per-job completion `webhook`:
+for slow pages or batches: submit, poll, fetch. `scrape_async` takes the same input as `scrape`, except `priority`, plus an optional per-job completion `webhook`:
 
 ```jsonc
 {
@@ -160,7 +162,7 @@ for slow pages or batches: submit, poll, fetch. `scrape_async` takes the same in
 }
 ```
 
-`scrape_async` returns `{ "job_id": "…" }`. poll `scrape_status` until `done`, then call `scrape_result` — which returns the same shape as `scrape`, `page_status_code` included. `scrape_status` carries `response_meta.usage` once the job is `done`, and an `error` when it's `failed`. `scrape_result` errors if the job hasn't finished, so check status first. `done` means a page came back — a `404` page ends `done` too — so check `page_status_code` on the result. `failed` means no page came back, or a job that asked only for a screenshot or a pdf got none (not billed; `scrape_result` then errors with `job_failed`, or with `unsupported_screenshot_output` / `unsupported_pdf_output` when the content type can't be captured).
+`scrape_async` returns `{ "job_id": "…" }`. poll `scrape_status` until `done`, then call `scrape_result` — which returns the same shape as `scrape`, `page_status_code` included. `scrape_status` carries `response_meta.usage` once the job is `done`. when it's `failed`, `error` is the failure type: `queue_timeout` (it waited too long to start, so it was not run), `insufficient_credits` (not enough credits left when it was about to start, so it was not run) or `scrape_failed` (any other failure); treat one you don't know as `scrape_failed`. `error_msg` says what went wrong and what to do: show `error_msg` to the user, branch on `error`. `scrape_result` errors if the job hasn't finished, so check status first. `done` means a page came back — a `404` page ends `done` too — so check `page_status_code` on the result. `failed` means no page came back, or a job that asked only for a screenshot or a pdf got none (not billed; `scrape_result` then errors with `job_failed`, whose text ends with `Failure type: <type>.` from mcp `2.1.0`, or with `unsupported_screenshot_output` / `unsupported_pdf_output` when the content type can't be captured).
 
 with a `webhook` attached we deliver a single signed `scrape.complete` `POST` when the job finishes, with your `metadata` echoed back — react on completion instead of polling. see **crawlbrulee-scrape-async** for the lifecycle and signature verification.
 
@@ -178,7 +180,8 @@ with a `webhook` attached we deliver a single signed `scrape.complete` `POST` wh
   "types": { "internal": true, "external": false, "internal_subdomains": true },
   "page": 1,
   "limit": 1000, // page size — default 5000, max 10000
-  "zero_data_retention": false // true keeps the result out of the shared cache, +1 credit
+  "zero_data_retention": false, // true keeps the result out of the shared cache, +1 credit
+  "priority": "normal" // "high" waits up to 30 s for a free concurrency slot, see scrape
 }
 ```
 
@@ -223,7 +226,7 @@ branch on the code. the set is the api's own error names (see **crawlbrulee-api*
 | `crawlbrulee_error` | an api error without a typed name |
 | `internal_error` | a bug in this mcp — please open an issue |
 
-the ones worth handling: `zero_data_retention_not_enabled` (HTTP 403 — the organization doesn't have zero data retention; not billed, don't retry, send the request without the flag or point the user to sales@crawlbrulee.com), `too_many_requests` (back off), `usage_allocation_error` (out of credits or concurrency — show the user `usage`), `antibot_blocked` (the target's bot protection blocked the request — don't retry automatically), `too_many_redirects` (the target redirected in a loop — same, don't retry automatically), `page_too_large` (the page's html was too large to process — terminal, never retry it), `target_unreachable` (HTTP 502 — we could not reach the site at all, and it isn't billed; retry once after a pause, then check the url with the user), `request_timeout` (safe to retry), `service_unavailable` (a 503 from our side — back off and retry; the key is fine, don't prompt the user for a new one).
+the ones worth handling: `zero_data_retention_not_enabled` (HTTP 403 — the organization doesn't have zero data retention; not billed, don't retry, send the request without the flag or point the user to sales@crawlbrulee.com), `too_many_requests` (back off), `usage_allocation_error` (out of credits or concurrency — show the user `usage`; on `concurrency_limit`, retry once a request finishes, or call `scrape` or `map` with `priority: "high"`), `antibot_blocked` (the target's bot protection blocked the request — don't retry automatically), `too_many_redirects` (the target redirected in a loop — same, don't retry automatically), `page_too_large` (the page's html was too large to process — terminal, never retry it), `target_unreachable` (HTTP 502 — we could not reach the site at all, and it isn't billed; retry once after a pause, then check the url with the user), `request_timeout` (safe to retry), `queue_full` (HTTP 429 on `scrape_async` — the account already has as many jobs waiting to start as it may hold, and from mcp `2.1.0` the text gives the limit; nothing was created or billed; not a rate limit, so retrying at once won't help: wait for some jobs to start, then submit again), `service_unavailable` (a 503 from our side — back off and retry; the key is fine, don't prompt the user for a new one).
 
 from mcp `1.1.0`, a `target_unreachable` error adds a short next step after the message; the `[target_unreachable]` prefix is the same, so branch on that. a `404` page is not in this list — it is a normal result with `page_status_code: 404`.
 

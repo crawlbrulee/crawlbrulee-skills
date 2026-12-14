@@ -50,6 +50,7 @@ curl -X POST https://api.crawlbrulee.com/api/map \
 | `cache.max_age` | seconds or iso-8601 datetime | see docs | `0` forces a fresh map |
 | `location.country` | string | — | alpha-2, or `eu` / `europe` |
 | `zero_data_retention` | boolean | `false` | keep the result out of the shared cache, +1 credit — see below |
+| `priority` | `normal` · `high` | `normal` | when every concurrency slot of your plan is in use, `high` waits up to 30 seconds for one instead of failing with `concurrency_limit`. see **crawlbrulee-api** |
 
 **renamed fields.** `max_results` was called `max_urls`, and `response_meta.truncation.total_before_max_results` was `total_before_max_urls`. the old names still work and mean the same (when both are sent, only `max_results` is used), but they are removed on **2027-02-01**: write the new ones. `discovery_cap_reason` already says `"max_results"` where it said `"max_urls"`.
 

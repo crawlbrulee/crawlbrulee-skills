@@ -144,6 +144,8 @@ const page = await cb.scrape({
 
 **zero data retention.** `zero_data_retention: true` is accepted on `scrape()`, `scrapeAsync()` and `map()`; it keeps the result out of the shared cache (anything stored to deliver it is kept for 24 hours, then deleted) and adds 1 credit. it must be enabled for your organization, otherwise the call throws `ZeroDataRetentionNotEnabledError` (needs `@crawlbrulee/sdk` `1.2.0` or newer). see [zero data retention](https://crawlbrulee.com/docs/zero-data-retention).
 
+**priority** (needs `@crawlbrulee/sdk` `1.8.0` or newer). `cb.scrape({ url, priority: 'high' })` and `cb.map({ url, priority: 'high' })` (type `RequestPriority`, `'normal'` by default); `scrapeAsync()` doesn't take it. it only matters when every concurrency slot of your plan is in use, for example while async jobs run at your account's maximum concurrency. then `'normal'` throws `UsageAllocationError` with `reason: 'concurrency_limit'` at once, and `'high'` waits up to 30 seconds for a free slot, ahead of your waiting async jobs, and throws the same if none frees up. same price. if you set `timeoutMs`, give a `'high'` call 30 seconds more. see [priority](https://crawlbrulee.com/docs/rate-limits#priority).
+
 ## background jobs
 
 ```ts
@@ -155,9 +157,11 @@ const page = await cb.waitForScrape(job_id, {
 })
 ```
 
-`waitForScrape`'s `timeoutMs` is the **overall wait budget**, not a per-request timeout — the http timeout stays whatever you gave the constructor. it rejects with `errorName: 'job_failed'` if the job fails, or `'request_timeout'` if the budget runs out. a job whose page was a `404` doesn't fail — it resolves, and the result carries `page_status_code`.
+`waitForScrape`'s `timeoutMs` is the **overall wait budget**, not a per-request timeout — the http timeout stays whatever you gave the constructor. it rejects with `JobFailedError` (`errorName: 'job_failed'`; a plain `CrawlbruleeError` before `1.8.0`) if the job fails, or `'request_timeout'` if the budget runs out. from `@crawlbrulee/sdk` `1.8.0`, `err.failureType` is the failure type, `'queue_timeout'`, `'insufficient_credits'` or `'scrape_failed'` (treat one you don't know as `'scrape_failed'`; type `AsyncJobErrorType`), and `err.message` says what went wrong and what to do. on a `failed` job, `getScrapeStatus()` returns the type in `error` and the text in `error_msg`: show `error_msg`, branch on `error`. see **crawlbrulee-scrape-async** for what each type means. a job whose page was a `404` doesn't fail — it resolves, and the result carries `page_status_code`.
 
 pass a `webhook` to `scrapeAsync` to be called instead of polling. see **crawlbrulee-scrape-async**.
+
+from `1.8.0`, `scrapeAsync()` throws `QueueFullError` (`429` `queue_full`) when your account already has as many jobs waiting to start as it may hold; `err.maxWaitingJobs` gives the limit. nothing was created or billed. it is not a `RateLimitError`, so retrying at once won't help: wait for some jobs to start, then submit again.
 
 ## webhooks
 
@@ -186,7 +190,7 @@ then fetch the page:
 const page = await cb.fetchScrapeResultFromWebhook(webhook)
 ```
 
-it returns the result for a `success` job and throws for `failed` or `cancelled` ones. always verify **before** parsing or trusting the body. see **crawlbrulee-scrape-async** for the payload shape and rotation.
+it returns the result for a `success` job and throws for `failed` (`JobFailedError`) or `cancelled` ones. a `failed` delivery's `data.error` and `data.error_msg` are the failure type and its text, as on the job's status. always verify **before** parsing or trusting the body. see **crawlbrulee-scrape-async** for the payload shape and rotation.
 
 ## errors
 
@@ -200,7 +204,9 @@ every failure extends `CrawlbruleeError`, which carries `status`, `errorName`, a
 | `PageTooLargeError` | 422 `page_too_large` — the page's html was too large to process; terminal, don't retry it |
 | `TargetUnreachableError` | 502 `target_unreachable` — we could not reach the site at all; not billed, retrying later may help (from `1.1.0`; older releases raise a plain `CrawlbruleeError` with this `errorName`) |
 | `ZeroDataRetentionNotEnabledError` | 403 `zero_data_retention_not_enabled` — `zero_data_retention` is not enabled for your organization; not billed (from `1.2.0`; older releases raise a plain `CrawlbruleeError` with this `errorName`) |
-| `RateLimitError` | 429 — exposes `retryAfterMs`, `limitedBy` |
+| `RateLimitError` | 429 `too_many_requests` — exposes `retryAfterMs`, `limitedBy` |
+| `QueueFullError` | 429 `queue_full` on `scrapeAsync()` — too many jobs waiting to start; exposes `maxWaitingJobs`. wait for jobs to start, then submit again (from `1.8.0`) |
+| `JobFailedError` | 400 `job_failed` — the async job ended `failed`; exposes `failureType`, and `message` is the job's `error_msg` (from `1.8.0`; older releases raise a plain `CrawlbruleeError` with this `errorName`) |
 | `UsageAllocationError` | credit or concurrency cap — exposes `reason`, `usage` |
 | `ValidationError` | bad request (`invalid_url`, `url_too_long`, `blocked_url`, …) |
 | `NotFoundError` | 404 (e.g. an unknown job id, or one submitted more than 24 hours ago) |

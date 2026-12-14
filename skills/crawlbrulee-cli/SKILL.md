@@ -64,6 +64,7 @@ note the shape: **`scrape` is a command group, so scraping a url is `scrape url 
 | `--cookie "name=value"` | | a cookie for the site; repeatable (cli `5.4.0`+) |
 | `--headers <json>` | | headers as a json object; `@path` reads a file (cli `5.4.0`+) |
 | `--cookies <json>` | | cookies as json; `@path` reads a file (cli `5.4.0`+) |
+| `--priority <level>` | | `normal` · `high`, not with `--async`; see below (cli `5.8.0`+) |
 | `-o, --output <file>` | | write to a file instead of stdout |
 
 ```bash
@@ -78,6 +79,8 @@ crawlbrulee scrape url https://example.com --json | jq .response_meta.usage
 `--proxy` takes `basic`, `advanced`, or `auto` only. omit it and the server applies its default.
 
 `--zero-data-retention` (also on `scrape url --async` and on `map`) keeps the result out of the shared cache; anything stored to deliver it is kept for 24 hours, then deleted. it adds 1 credit and must be enabled for your organization. see [zero data retention](https://crawlbrulee.com/docs/zero-data-retention). an older cli fails with `unknown option`; check `crawlbrulee --version`.
+
+`--priority high` (on `scrape url` and on `map`, not with `--async`) only matters when every concurrency slot of your plan is in use, for example while async jobs run at your account's maximum concurrency. the default, `normal`, then fails at once with `usage_allocation_error` (`concurrency_limit`). `high` waits up to 30 seconds for a free slot, ahead of your waiting async jobs, and fails the same way if none frees up. same price. see [priority](https://crawlbrulee.com/docs/rate-limits#priority). it needs cli `5.8.0` or newer; an older cli fails with `unknown option`; check `crawlbrulee --version`.
 
 ### your own headers and cookies
 
@@ -191,6 +194,10 @@ crawlbrulee scrape wait   <job-id>    # poll until done, then print the result
 
 `--interval` and `--timeout` are in **seconds**, and apply to `scrape wait` and `--async --wait`. constraints: `--wait` requires `--async`; `--interval`/`--timeout` require `--wait`; `--webhook-url`/`--webhook-metadata` require `--async`, and `--webhook-metadata` requires `--webhook-url` and must be a json **object**. while waiting in a terminal the cli prints a one-line note to stderr so stdout stays pipeable; Ctrl-C cancels.
 
+from cli `5.8.0`, for a `failed` job, `scrape status` shows what went wrong and what to do, and the failure type: `queue_timeout` (it waited too long to start, so it was not run), `insufficient_credits` (not enough credits left when it was about to start, so it was not run) or `scrape_failed` (any other failure). none of them is billed. in json they are `error` (the type) and `error_msg` (the text).
+
+`--async` fails with `queue_full` (cli `5.8.0` adds a hint for it) when your account already has as many jobs waiting to start as it may hold. nothing was created or billed, and running it again at once won't help: wait for some jobs to start (check them with `scrape status`), then submit again.
+
 see **crawlbrulee-scrape-async** for the lifecycle and webhook verification.
 
 ## `crawlbrulee map <url>`
@@ -218,6 +225,7 @@ crawlbrulee map https://example.com --text > urls.txt   # one url per line
 | `--cache-max-age <seconds>` | freshness cutoff |
 | `--country <iso>` | proxy egress country |
 | `--zero-data-retention` | keep the result out of the shared cache, +1 credit (cli `5.2.0`+) |
+| `--priority <level>` | `normal` · `high`; `high` waits up to 30 seconds for a free concurrency slot, see `scrape url` (cli `5.8.0`+) |
 | `-o, --output <file>` | write to a file instead of stdout |
 
 `--internal-only` and `--external-only` can't be combined. **there's no `--locale` on map** — it's a scrape-only option.
@@ -300,7 +308,7 @@ error: service_unavailable — service temporarily unavailable (temporary — sa
 error: not logged in — run `crawlbrulee login` or set CRAWLBRULEE_API_KEY
 ```
 
-empty page? use `--require-js` when content renders client-side; for general retrieval failures, `--proxy advanced` uses the higher-success tier. an `antibot_blocked` response means the target's bot protection blocked the request; it isn't a retry signal. neither is `too_many_redirects` — the target redirected in a loop. `page_too_large` means the page's html was too large to process; it is terminal, so don't run the same command again. `zero_data_retention_not_enabled` means the flag isn't turned on for your organization; nothing was billed, and running it again won't help — drop `--zero-data-retention` or email sales@crawlbrulee.com. `target_unreachable` means we could not reach the site at all — nothing was billed; run it again after a pause, and if it keeps failing, check the url and whether the site is up. a `404` page is not an error at all — see above. out of credits or hitting concurrency? check `crawlbrulee usage`. a `service_unavailable` is a 503 on our side rather than a key problem — wait a moment and run the same command again, don't re-login or rotate the key. the full error reference is in **crawlbrulee-api**.
+empty page? use `--require-js` when content renders client-side; for general retrieval failures, `--proxy advanced` uses the higher-success tier. an `antibot_blocked` response means the target's bot protection blocked the request; it isn't a retry signal. neither is `too_many_redirects` — the target redirected in a loop. `page_too_large` means the page's html was too large to process; it is terminal, so don't run the same command again. `zero_data_retention_not_enabled` means the flag isn't turned on for your organization; nothing was billed, and running it again won't help — drop `--zero-data-retention` or email sales@crawlbrulee.com. `target_unreachable` means we could not reach the site at all — nothing was billed; run it again after a pause, and if it keeps failing, check the url and whether the site is up. a `404` page is not an error at all — see above. out of credits or hitting concurrency? check `crawlbrulee usage`. on `concurrency_limit`, run it again once a request finishes, or add `--priority high` to `scrape url` or `map`. a `service_unavailable` is a 503 on our side rather than a key problem — wait a moment and run the same command again, don't re-login or rotate the key. the full error reference is in **crawlbrulee-api**.
 
 ## see also
 

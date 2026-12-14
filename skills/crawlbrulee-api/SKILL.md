@@ -117,6 +117,23 @@ when it is not enabled, the request fails with a `403` `zero_data_retention_not_
 
 `POST /api/scrape` and `POST /api/scrape/async` take `headers` (an object of name → value) and `cookies` (a list of `{ name, value }`): your own headers and cookies, sent to the site with the request. `/api/map` doesn't take them. headers go only to the origin of `url` (or its https version, for an http url), cookies only to its host. a request with either never reads from or writes to the cache, and is billed as a normal fresh scrape. setting your own `User-Agent` adds the `custom_user_agent` warning. the limits, the headers you can't set and an example are in **crawlbrulee-scrape**; the full rules are in [headers and cookies](https://crawlbrulee.com/docs/scrape/custom-headers-and-cookies).
 
+## priority
+
+`POST /api/scrape` and `POST /api/map` take `priority`: `"normal"` (the default) or `"high"`. it only matters when every concurrency slot of your plan is in use. running scrapes, maps and async jobs share those slots, so this happens when you run async jobs at your account's maximum concurrency.
+
+- `"normal"` then fails at once with `429` `usage_allocation_error`, `details.reason: "concurrency_limit"`.
+- `"high"` waits up to 30 seconds for a free slot, ahead of your waiting async jobs. if no slot frees up in 30 seconds, it fails the same way. same price.
+- a `"high"` call can take up to 30 seconds longer, so give your client timeout that much more room.
+- `POST /api/scrape/async` doesn't take it (`400` `validation_error`): a background job waits its turn.
+
+use it while a big batch of async jobs runs, to get a page now instead of a `429`. see [priority](https://crawlbrulee.com/docs/rate-limits#priority).
+
+```bash
+curl -X POST https://api.crawlbrulee.com/api/scrape \
+  -H "Authorization: Bearer $CRAWLBRULEE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com","priority":"high"}'
+```
+
 ## proxy tiers
 
 `proxy` accepts `basic`, `advanced`, or `auto`, and defaults to **`auto`**.
@@ -192,7 +209,8 @@ non-2xx responses share one shape — a stable code in `name`, a human-readable 
 | `zero_data_retention_not_enabled` | HTTP 403 — you sent `zero_data_retention: true` but it is not enabled for your organization. not billed; send the request without it |
 | `not_found` | unknown async job id, or a job submitted more than 24 hours ago |
 | `too_many_requests` | you're going too fast, or the target site rate-limited us (on map: on the file in `sitemap_url`, its robots.txt, or one of its top sitemap files) — back off, honoring `details.retry_after_ms` when it is there, and space out requests to that site |
-| `usage_allocation_error` | credit or concurrency cap — `details.reason` says which (`credit_limit`, `concurrency_limit`, `duplicate_reservation`, `internal_error`) |
+| `usage_allocation_error` | credit or concurrency cap — `details.reason` is `credit_limit` or `concurrency_limit`. on `concurrency_limit` (HTTP 429), retry once a request finishes, or send the sync scrape or map with `priority: "high"` (see [priority](#priority)). only a sync scrape or map gets `concurrency_limit`: an async job waits in `pending` instead |
+| `queue_full` | HTTP 429 on `POST /api/scrape/async` — your account already has as many jobs waiting to start as it may hold (`details.max_waiting_jobs`). nothing was created or billed. not a rate limit, and no `retry_after_ms`: retrying at once won't help, so wait for some jobs to start, then submit again |
 | `antibot_blocked` | the target's bot protection blocked us — verify your use is permitted and don't retry automatically |
 | `too_many_redirects` | the target redirected the request in a loop, or through more hops than we follow (HTTP 422) — the target's doing, not a bad request; retrying rarely helps |
 | `page_too_large` | the page's html was too large to process (HTTP 422) — terminal, the same url fails the same way; scrape a smaller page instead |
@@ -202,11 +220,11 @@ non-2xx responses share one shape — a stable code in `name`, a human-readable 
 | `unsupported_screenshot_output` | the request asked only for a screenshot (or only for a screenshot and a pdf) and the page's content type can't be screenshotted — request another format, or drop the screenshot. an async job that asked the same ends `failed`, not billed, and fetching its result answers this same error |
 | `unsupported_pdf_output` | HTTP 422: the request asked only for a pdf and the page's content type (json, plain text, markdown, xml) can't be made into one. not billed; request another format, or drop the pdf. an async job that asked the same ends `failed`, not billed, and fetching its result answers this same error |
 | `request_timeout` | took too long — safe to retry |
-| `job_failed` | an async job ended in `failed`. that includes a job that asked only for a screenshot or a pdf and got no capture: not billed, and a retry can work |
+| `job_failed` | an async job ended in `failed`, not billed. that includes a job that asked only for a screenshot or a pdf and got no capture; a retry can work. `details.error` is the failure type: `queue_timeout` (it waited too long to start, so it was not run), `insufficient_credits` (not enough credits left when it was about to start, so it was not run) or `scrape_failed` (any other failure); treat one you don't know as `scrape_failed`. the job's status has the same `error`, plus `error_msg`: what went wrong and what to do |
 | `internal_server_error` | something went wrong on our side — retry. it can also happen when the site could not be reached, so check the url is right and the site is up before you tell us |
 | `service_unavailable` | we couldn't look up your token or reach a dependency just then — your key is fine, back off and retry |
 
-`details` is only present on `too_many_requests` (`retry_after_ms`, `limited_by`) and `usage_allocation_error` (`reason` plus current-vs-max numbers). rate-limit headers ride on every response — `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` on a 429. read those rather than hardcoding a rate; the published limits are in [rate limits](https://crawlbrulee.com/docs/rate-limits). a scrape whose `actions` include a `type` (typing into a field) has a lower limit of its own: 10 requests a minute on the free plan, 60 on paid plans, shared by sync and async; its 429 says "Rate limit exceeded for requests that type into a page".
+`details` is only present on `too_many_requests` (`retry_after_ms`, `limited_by`), `usage_allocation_error` (`reason` plus current-vs-max numbers), `job_failed` (`error`, the failure type) and `queue_full` (`max_waiting_jobs`). rate-limit headers ride on every response — `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` on a 429. `queue_full` is the one 429 not to retry on a timer: wait for jobs to start instead. read those rather than hardcoding a rate; the published limits are in [rate limits](https://crawlbrulee.com/docs/rate-limits). a scrape whose `actions` include a `type` (typing into a field) has a lower limit of its own: 10 requests a minute on the free plan, 60 on paid plans, shared by sync and async; its 429 says "Rate limit exceeded for requests that type into a page".
 
 for general retrieval failures, `require_js: true` renders JavaScript content and `proxy: "advanced"` uses the higher-success proxy tier. an `antibot_blocked` response means the target's bot protection blocked us; it isn't a retry signal — a retry might succeed by applying more sophisticated parameters, i.e. the `advanced` proxy or `require_js: true`, but it isn't a guarantee. a `too_many_redirects` response (422) means the target redirected in a loop; that isn't one either — both `scrape` and `map` can return it. a `page_too_large` response (422) means the page's html was too large to process — terminal, so don't retry it; only `scrape` returns it. a `target_unreachable` response (502) means we could not reach the site at all — retry once after a pause, and stop if it keeps happening; both `scrape` and `map` can return it, though for `map` it is rare.
 

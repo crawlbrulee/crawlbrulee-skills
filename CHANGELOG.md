@@ -4,6 +4,15 @@ all notable changes to the crawlbrulee agent skills and plugin are documented he
 
 this project follows [Semantic Versioning](https://semver.org). the version is the one in the plugin manifests.
 
+## unreleased
+
+- **`priority` on sync scrape and map.** `crawlbrulee-api` explains `priority`: `normal` (the default) or `high`. it only matters when every concurrency slot of your plan is in use, for example while async jobs run at your account's maximum concurrency. then `normal` fails at once with `429` `usage_allocation_error` (`concurrency_limit`), and `high` waits up to 30 seconds for a free slot, ahead of your waiting async jobs. same price. `POST /api/scrape/async` doesn't take it. `crawlbrulee-scrape` and `crawlbrulee-map` list the field, `crawlbrulee-scrape-async` says a job doesn't take it, and the skills that explain a `concurrency_limit` error say to retry once a request finishes, or to send the sync scrape or map with `priority: "high"`. the client skills show where each client takes it: `priority` in the js sdk, the python sdk and both mcp skills, `--priority` in the cli. see [priority](https://crawlbrulee.com/docs/rate-limits#priority).
+- **why an async job failed.** a failed job's status and a failed `scrape.complete` delivery carry `error`, the failure type (`queue_timeout`, `insufficient_credits` or `scrape_failed`), and `error_msg`, what went wrong and what to do. `job_failed` has the type in `details.error`. `crawlbrulee-scrape-async` and `crawlbrulee-api` explain each type; the sdk skills add `JobFailedError`, and the mcp and cli skills say where the type and the text show up.
+- **`queue_full`.** an async submit answers `429` `queue_full` when your account already has as many jobs waiting to start as it may hold (`details.max_waiting_jobs`). nothing was created or billed; wait for some jobs to start, then submit again. it is not a rate limit. covered in `crawlbrulee-scrape-async`, `crawlbrulee-api`, the sdk skills (`QueueFullError`), both mcp skills and `crawlbrulee-cli`.
+- an async job never gets `concurrency_limit`: when every slot is in use, it waits in `pending`.
+- `crawlbrulee-mcp`: the hosted `scrape` and `map` tools stop after about a minute, and a `high` wait counts against that minute.
+- the client skills name the release each new item needs: `@crawlbrulee/sdk` 1.8.0, `crawlbrulee` 1.9.0, cli 5.8.0, `@crawlbrulee/mcp` 2.1.0.
+
 ## 1.7.1 (2026-12-10)
 
 - `crawlbrulee-sdk-python`: the python sdk needs python 3.12 or newer since its 1.7.0. on 3.10 or 3.11, pip installs 1.6.0.

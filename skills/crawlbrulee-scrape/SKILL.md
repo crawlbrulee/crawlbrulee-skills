@@ -43,6 +43,7 @@ curl -X POST https://api.crawlbrulee.com/api/scrape \
 | `headers` | object, name → string | — | your own http headers for the site, e.g. an api key or a fixed `User-Agent` the site has on its allowlist. see [below](#headers-and-cookies) |
 | `cookies` | list of `{ name, value }` | — | your own cookies for the site. see [below](#headers-and-cookies) |
 | `actions` | list of actions | — | click, scroll, hover, wait and fill in forms on the page before it is read. see [below](#actions-click-scroll-wait-and-fill-in-forms-first) |
+| `priority` | `normal` · `high` | `normal` | when every concurrency slot of your plan is in use, `high` waits up to 30 seconds for one instead of failing. sync scrape only. see **crawlbrulee-api** |
 
 `max_age` is the only cache field — `cache` rejects anything else.
 
@@ -50,7 +51,7 @@ curl -X POST https://api.crawlbrulee.com/api/scrape \
 
 **`zero_data_retention: true`** goes at the top level of the body, not inside `cache`. keeps the result out of the shared cache; anything stored to deliver it is kept for 24 hours, then deleted. it adds 1 credit and must be enabled for your organization. see [zero data retention](https://crawlbrulee.com/docs/zero-data-retention).
 
-for a background job instead of a blocking call, the body is identical — see **crawlbrulee-scrape-async**.
+for a background job instead of a blocking call, the body is identical, except that a job takes no `priority` — see **crawlbrulee-scrape-async**.
 
 ## extract formats
 
@@ -367,6 +368,8 @@ if the status is fine but the content is thin, two levers, in this order:
 if the content shows only after a click, a scroll or a search (a "load more" button, a tab, lazy images, a search box), send [`actions`](#actions-click-scroll-wait-and-fill-in-forms-first).
 
 an `antibot_blocked` error means the target's bot protection blocked the request; don't retry it automatically. a `too_many_redirects` error (422) means the target redirected the request in a loop; same rule. a `page_too_large` error (422) means the page's html was too large to process — terminal, so don't retry it; scrape a smaller page instead. a `target_unreachable` error (502) means we could not reach the site at all — no page came back and you are not billed; retry once after a pause, and if it keeps failing, check the url and whether the site is up. `require_js` adds latency; see <https://crawlbrulee.com/pricing> for how the proxy tier affects cost.
+
+a `429` `usage_allocation_error` with `details.reason: "concurrency_limit"` means every concurrency slot of your plan is in use, async jobs included. retry once a request finishes, or send the scrape with `priority: "high"`, which waits up to 30 seconds for a free slot (see **crawlbrulee-api**).
 
 ## see also
 
